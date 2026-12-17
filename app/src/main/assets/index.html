@@ -301,7 +301,7 @@ const CHUNKS = {
   arena:   CH(24, AR)
 };
 const FORMS = [
-  { key: 'fire', name: 'Feuer-Gurrrdrun', hp: 4, col: '#ff6a2a', line: 'Jetzt wird es heiß, Wauzi!' },
+  { key: 'fire', name: 'Feuer-Gurrrdrun', hp: 3, col: '#ff6a2a', line: 'Jetzt wird es heiß, Wauzi!' },
   { key: 'gold', name: 'Gold-Gurrrdrun', hp: 5, col: '#ffc233', line: 'Mein Gold kriegst du nie!' },
   { key: 'ice',  name: 'Eis-Gurrrdrun',  hp: 5, col: '#8fd3ff', line: 'Brrr! Dir frieren gleich die Pfoten ein!' },
   { key: 'gal',  name: 'Galaxy-Gurrrdrun', hp: 6, col: '#9b6bff', line: 'Gurrr! Ich bin der Herrscher der Sterne!' }
@@ -477,7 +477,7 @@ function startLevel(li) {
   G.boneTotal = LV.bones.length + LV.items.filter(i => i.k === 'pile').length * 10;
   G.check = { x: LV.spawn.x, y: LV.spawn.y };
   G.L = newLemmy(LV.spawn.x, LV.spawn.y);
-  G.parts = []; G.proj = []; G.fx = []; G.B = null; G.arena = null; G.lock = 0;
+  G.parts = []; G.proj = []; G.fx = []; G.B = null; G.arena = null; G.lock = 0; G.hint = null; G.bossHp = 0;
   G.camX = 0; G.banner = { t: 0, text: 'Level ' + (li + 1), sub: LEVELS[li].name };
   initAmb();
   chunkCache = new Map();
@@ -489,7 +489,7 @@ function respawn() {
   const L = G.L, h = L.hearts;
   G.L = newLemmy(G.check.x, G.check.y); G.L.inv = 1.5;
   G.proj = [];
-  if (G.arena) { G.arena = null; G.B = null; playSong(LV.def.season); }
+  if (G.arena) { if (G.B && G.B.st !== 'intro') G.bossHp = G.B.hp; G.arena = null; G.B = null; playSong(LV.def.season); }
   void h;
 }
 function hurt(srcX) {
@@ -511,6 +511,7 @@ function shake(t, a) { G.shake = Math.max(G.shake, t); G.shakeA = Math.max(G.sha
 function update(dt) {
   G.clock += dt;
   if (G.banner) { G.banner.t += dt; if (G.banner.t > 2.4) G.banner = null; }
+  if (G.hint) { G.hint.t += dt; if (G.hint.t > 3.2) G.hint = null; }
   if (G.shake > 0) { G.shake -= dt; if (G.shake <= 0) G.shakeA = 0; }
   if (G.lock > 0) G.lock -= dt;
   const L = G.L;
@@ -681,6 +682,7 @@ function startBoss() {
   const f = FORMS[LV.def.boss];
   G.B = { f, fi: LV.def.boss, hp: f.hp, max: f.hp, x: G.arena.x1 + 150, y: 90, w: 104, h: 92, st: 'intro', t: 0, inv: 0, hoverT: 0, hoverMax: 2.7 - 0.2 * LV.def.boss, spec: false, tx: 0, dives: 0, bubble: null, sx: 0, alpha: 1 };
   G.lock = 3.3; G.proj = [];
+  if (G.bossHp) { const B = G.B; B.hp = G.bossHp; B.st = 'hover'; B.t = 0; B.morph = B.said = true; B.hinted = true; B.x = (G.arena.x0 + G.arena.x1) / 2 + 120; B.y = HOVER_Y; B.hoverT = B.hoverMax + 1; G.lock = 0.5; bubble('Gurrr! Du schon wieder?', 1.4); }
   for (const e of LV.enemies) if (e.alive && !e.dead && e.x > ax - 60) { e.alive = false; puff(e.x + e.w / 2, e.y + e.h / 2, 6, 'feather', '#cfd0dc'); }
   playSong(4);
 }
@@ -706,13 +708,12 @@ function updBoss(dt) {
       break;
     }
     case 'prep':
-      if (B.t < 0.35) B.tx = clamp(lcx, A.x0 + 60, A.x1 - 60);
       B.x += (B.tx - B.x) * Math.min(1, dt * 4);
-      if (B.t > 0.7 - 0.05 * B.fi) { B.st = 'dive'; B.t = 0; sfx('shoot'); }
+      if (B.t > 0.95 - 0.08 * B.fi) { B.st = 'dive'; B.t = 0; sfx('shoot'); }
       break;
     case 'dive': {
-      const gy = GROUND_Y - B.h / 2 + 6, dx = B.tx - B.x, dy = gy - B.y, dd = Math.hypot(dx, dy), sp = 1000 * dt;
-      if (dd <= sp) { B.x = B.tx; B.y = gy; B.st = 'stuck'; B.t = 0; B.stuckT = 1.8 - 0.1 * B.fi; B.dives++; landFx(); }
+      const gy = GROUND_Y - B.h / 2 + 6, dx = B.tx - B.x, dy = gy - B.y, dd = Math.hypot(dx, dy), sp = (760 + 80 * B.fi) * dt;
+      if (dd <= sp) { B.x = B.tx; B.y = gy; B.st = 'stuck'; B.t = 0; B.stuckT = 2.2 - 0.15 * B.fi; B.dives++; landFx(); if (!B.hinted) { B.hinted = true; G.hint = { t: 0, s: 'Jetzt! Spring ihm auf den Kopf oder bell ihn an!' }; } }
       else { B.x += dx / dd * sp; B.y += dy / dd * sp; }
       break;
     }
@@ -748,7 +749,6 @@ function landFx() {
   const B = G.B; sfx('land'); shake(0.35, 9);
   puff(B.x, GROUND_Y - 6, 14, 'dust', '#d8d0c0');
   if (B.f.key === 'gold' || B.f.key === 'gal') { for (const s of [-1, 1]) G.proj.push({ k: 'wave', x: B.x + s * 50, y: GROUND_Y, vx: s * (260 + 20 * B.fi), life: 3 }); }
-  if (B.f.key === 'fire') { for (const s of [-1, 1]) G.proj.push({ k: 'flame', x: B.x + s * 72, y: GROUND_Y - 16, life: 1.4, r: 14 }); }
 }
 function special() {
   const B = G.B, L = G.L, lcx = L.x + L.w / 2, lcy = L.y + L.h / 2, n = B.fi;
@@ -1032,7 +1032,7 @@ function drawBoss() {
     if (B.st === 'stuck') { sp = 0; rot = Math.sin(B.t * 6) * 0.12; sy = 6; }
     const fr = arr[sp ? Math.floor(G.clock * sp) % arr.length : 0];
     if (ok(fr)) { const h = w * fr.naturalHeight / fr.naturalWidth; img(fr, B.x + sx, B.y + sy - 10, w, h, false, rot); }
-    if (B.st === 'stuck') dizzy(B.x, B.y - 58, 34, B.t);
+    if (B.st === 'stuck') { dizzy(B.x, B.y - 58, 34, B.t); const pu = 1 + Math.sin(B.t * 10) * 0.12; txt('JETZT!', B.x, B.y - 92, 22 * pu, '#7dff9a'); }
   }
   ctx.restore();
   if (B.bubble && B.bubble.s) {
@@ -1234,6 +1234,7 @@ function drawHUD() {
     txt(G.banner.text, VW / 2, y, G.banner.boss ? 40 : 44, G.banner.boss ? G.B.f.col : GOLD);
     txt(G.banner.sub, VW / 2, y + 40, 22, PAPER); ctx.globalAlpha = 1;
   }
+  if (G.hint) { ctx.globalAlpha = Math.min(1, (3.2 - G.hint.t) / 0.5, G.hint.t / 0.2); txt(G.hint.s, VW / 2, LVY + (PORTRAIT ? 250 : 220), Math.min(22, VW / 22), '#7dff9a'); ctx.globalAlpha = 1; }
   if (!TOUCH && G.clock < 8 && G.li === 0) { ctx.globalAlpha = Math.min(1, (8 - G.clock) / 1.5); txt('← → laufen · Leertaste springen · X bellen', VW / 2, LVY + LH - 18, 17, PAPER); ctx.globalAlpha = 1; }
   for (const f of G.fx) if (f.k === 'flash') { ctx.fillStyle = `rgba(255,255,255,${0.85 * (1 - f.t / 0.5)})`; ctx.fillRect(0, 0, VW, VH); }
 }
