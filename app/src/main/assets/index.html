@@ -188,7 +188,7 @@ function audio() {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     const m = AC.createGain(); m.gain.value = 0.8; m.connect(AC.destination);
     SFXG = AC.createGain(); SFXG.connect(m);
-    MUSG = AC.createGain(); MUSG.gain.value = 0.2; MUSG.connect(m);
+    MUSG = AC.createGain(); MUSG.gain.value = 0.55; MUSG.connect(m);
   } catch (e) { AC = null; }
   return AC;
 }
@@ -217,6 +217,13 @@ function sfx(n, p) {
     case 'bone': { const f = 880 * Math.pow(2, (p || 0) / 12); tone(f, f * 1.5, 0.09, 'triangle', 0.12); break; }
     case 'pile': seq([0, 4, 7, 12, 16], 660, 0.12, 'triangle', 0.12, 0.05); break;
     case 'stomp': tone(240, 70, 0.15, 'square', 0.12); noise(0.1, 0.25, 900, 0.8); break;
+    case 'hit': { const k = Math.pow(2, (p || 0) / 12);
+      tone(160 * k, 50, 0.16, 'sine', 0.35); noise(0.09, 0.35, 1600 * k, 0.9); noise(0.25, 0.12, 4200, 2);
+      const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(620 * k, t + 0.04); o.frequency.exponentialRampToValueAtTime(1150 * k, t + 0.1); o.frequency.exponentialRampToValueAtTime(480 * k, t + 0.22);
+      const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = 2;
+      g.gain.setValueAtTime(0.0001, t + 0.04); g.gain.exponentialRampToValueAtTime(0.16, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      o.connect(f); f.connect(g); g.connect(SFXG); o.start(t + 0.04); o.stop(t + 0.26); break; }
     case 'bark': {
       const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
       o.type = 'sawtooth'; o.frequency.setValueAtTime(540, t); o.frequency.exponentialRampToValueAtTime(170, t + 0.16);
@@ -241,33 +248,153 @@ function sfx(n, p) {
     case 'flap': noise(0.06, 0.08, 1800, 2); break;
   }
 }
-/* kleine Hintergrundmusik, je Jahreszeit eigene Melodie */
+/* ================= Musik =================
+   Kleine Band aus dem Browser: Melodie, Bass, Akkorde und Schlagzeug, mit Hall und Echo.
+   Melodie-Schreibweise: Note:Länge in Achteln, "-" ist Pause. */
 const SONGS = [
-  { bpm: 124, w: 'square', m: [72,0,76,0,79,0,76,0,77,0,81,0,79,0,76,0,74,0,77,0,76,0,72,0,74,76,74,0,71,0,72,0], b: [48,0,55,0,48,0,55,0,53,0,60,0,48,0,55,0,50,0,57,0,48,0,55,0,43,0,50,0,43,0,48,0] },
-  { bpm: 116, w: 'square', m: [67,0,71,74,0,71,69,0,67,0,64,0,66,0,67,0,69,0,72,71,0,69,67,0,66,0,62,0,64,66,67,0], b: [43,0,50,0,43,0,50,0,40,0,47,0,38,0,45,0,45,0,52,0,43,0,50,0,38,0,45,0,43,0,50,0] },
-  { bpm: 108, w: 'triangle', m: [76,0,0,79,0,0,84,0,83,0,79,0,76,0,0,0,74,0,0,77,0,0,81,0,79,0,74,0,72,0,0,0], b: [48,0,55,0,52,0,55,0,48,0,55,0,52,0,55,0,41,0,48,0,45,0,48,0,43,0,50,0,47,0,50,0] },
-  { bpm: 112, w: 'square', m: [69,0,72,0,76,0,72,0,74,0,77,0,76,0,72,0,71,0,74,0,72,0,69,0,68,0,71,0,69,0,0,0], b: [45,0,52,0,45,0,52,0,50,0,57,0,45,0,52,0,44,0,52,0,45,0,52,0,40,0,47,0,45,0,52,0] },
-  { bpm: 150, w: 'square', m: [57,57,60,0,57,57,62,0,57,57,63,62,60,0,58,0,57,57,60,0,57,57,64,0,63,62,60,58,57,0,0,0], b: [33,0,33,45,33,0,33,45,33,0,33,45,31,0,31,43,33,0,33,45,33,0,33,45,29,0,29,41,31,0,31,43] }
+  { name: 'Sommer', bpm: 128, lead: 'pluck', bass: 'bounce', keys: 'stab', drums: 'pop', vol: 1,
+    chords: 'C G Am F C G F G F G Em Am F G C C',
+    mel: `C5:1 E5:1 G5:2 E5:1 G5:1 A5:2 | G5:3 F5:1 E5:2 D5:2 | C5:1 E5:1 A5:2 G5:1 A5:1 C6:2 | A5:3 G5:1 F5:2 -:2 |
+          E5:1 G5:1 C6:2 B5:1 A5:1 G5:2 | B4:1 D5:1 G5:2 F5:1 E5:1 D5:2 | C5:1 F5:1 A5:2 G5:1 F5:1 E5:1 D5:1 | D5:2 E5:1 F5:1 G5:4 |
+          A5:2 A5:1 G5:1 F5:2 A5:2 | G5:2 G5:1 F5:1 E5:2 G5:2 | E5:2 G5:2 B5:3 A5:1 | A5:4 -:2 G5:1 A5:1 |
+          C6:2 A5:1 C6:1 B5:2 G5:2 | A5:1 B5:1 D6:2 C6:1 B5:1 G5:2 | C6:2 G5:1 E5:1 G5:2 E5:1 D5:1 | C5:4 -:4` },
+  { name: 'Herbst', bpm: 108, lead: 'flute', bass: 'folk', keys: 'pad', drums: 'soft', vol: 1,
+    chords: 'Em C G D Em C D Em C D G Em C D Em Em',
+    mel: `E5:3 F#5:1 G5:2 B5:2 | A5:3 G5:1 E5:4 | D5:2 G5:2 B5:3 A5:1 | A5:4 F#5:2 D5:2 |
+          E5:3 F#5:1 G5:2 B5:2 | C6:3 B5:1 A5:2 G5:2 | F#5:2 G5:1 A5:1 D5:2 F#5:2 | E5:6 -:2 |
+          C5:2 E5:2 G5:2 C6:2 | B5:3 A5:1 F#5:4 | G5:2 B5:2 D6:3 B5:1 | B5:4 G5:2 E5:2 |
+          E5:2 G5:2 C6:3 B5:1 | A5:2 F#5:2 D5:2 A5:2 | G5:3 F#5:1 E5:2 D5:2 | E5:6 -:2` },
+  { name: 'Winter', bpm: 96, lead: 'bell', bass: 'long', keys: 'pad', drums: 'bells', vol: 1,
+    chords: 'D Bm G A D Bm G A G A F#m Bm G A D D',
+    mel: `F#5:2 A5:2 D6:4 | D6:2 C#6:2 B5:4 | B5:2 A5:2 G5:2 B5:2 | A5:6 -:2 |
+          F#5:2 A5:2 D6:2 F#6:2 | E6:3 D6:1 B5:4 | G5:2 B5:2 E6:2 D6:2 | C#6:4 A5:4 |
+          B5:3 A5:1 G5:4 | A5:3 G5:1 F#5:4 | F#5:2 A5:2 C#6:4 | B5:6 -:2 |
+          D6:3 C#6:1 B5:2 G5:2 | E5:2 A5:2 C#6:2 E6:2 | D6:4 A5:2 F#5:2 | D5:6 -:2` },
+  { name: 'Nacht', bpm: 100, lead: 'soft', bass: 'night', keys: 'pad', drums: 'night', vol: 1,
+    chords: 'Am F C G Am F E E Dm Am F E Dm Am E Am',
+    mel: `A4:2 C5:2 E5:4 | F5:3 E5:1 C5:4 | E5:2 G5:2 C6:3 B5:1 | B5:4 G5:4 |
+          A5:3 G5:1 E5:2 C5:2 | D5:2 F5:2 A5:4 | G#5:3 F5:1 E5:2 D5:2 | E5:6 -:2 |
+          D5:2 F5:2 A5:3 G5:1 | E5:4 C5:4 | F5:2 A5:2 C6:3 B5:1 | B5:4 G#5:4 |
+          A5:3 F5:1 D5:2 F5:2 | E5:3 C5:1 A4:4 | B4:2 D5:2 G#5:2 B5:2 | A5:6 -:2` },
+  { name: 'Boss', bpm: 148, lead: 'saw', bass: 'pump', keys: 'stab', drums: 'rock', vol: 1,
+    chords: 'Dm Bb C A Dm Bb Gm A',
+    mel: `D5:1 D5:1 F5:1 D5:1 A5:2 G5:1 F5:1 | F5:2 D5:1 F5:1 Bb5:2 A5:2 | G5:1 G5:1 E5:1 G5:1 C6:2 Bb5:1 A5:1 | A5:4 C#6:2 E6:2 |
+          D6:2 A5:1 F5:1 D5:2 F5:2 | Bb5:2 F5:1 D5:1 Bb4:2 D5:2 | G5:2 Bb5:1 G5:1 D6:2 C6:1 Bb5:1 | A5:2 G5:1 F5:1 E5:2 C#5:2` }
 ];
+const NOTE_IX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function noteNum(s) { const m = /^([A-G])([#b]?)(-?\d)$/.exec(s); return 12 * (+m[3] + 1) + NOTE_IX[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0); }
+function chordNotes(c) {
+  const m = /^([A-G][#b]?)(m?)$/.exec(c), root = noteNum(m[1] + '3');
+  return { root, notes: [root, root + (m[2] ? 3 : 4), root + 7] };
+}
+for (const S of SONGS) {
+  S.ch = S.chords.split(/\s+/).map(chordNotes);
+  S.ev = []; let st = 0;
+  for (const tok of S.mel.split(/[\s|]+/).filter(Boolean)) { const [n, d] = tok.split(':'); if (n !== '-') S.ev[st] = { n: noteNum(n), len: +d }; st += +d; }
+  S.len = S.ch.length * 8;
+  if (st !== S.len) console.warn('Lied ' + S.name + ': Melodie ' + st + ' statt ' + S.len);
+}
 const MUS = { song: -1, step: 0, next: 0, timer: null };
 const mf = n => 440 * Math.pow(2, (n - 69) / 12);
+let MBUS = null;
+function musicBus() {
+  if (MBUS) return MBUS;
+  const comp = AC.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.2;
+  comp.connect(MUSG);
+  const dry = AC.createGain(); dry.connect(comp);
+  // Hall
+  const len = AC.sampleRate * 2.2, ir = AC.createBuffer(2, len, AC.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+  const rev = AC.createConvolver(); rev.buffer = ir; const revG = AC.createGain(); revG.gain.value = 0.32; rev.connect(revG); revG.connect(comp);
+  // Echo
+  const del = AC.createDelay(1); const fb = AC.createGain(); fb.gain.value = 0.32; const dlp = AC.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2200;
+  const delG = AC.createGain(); delG.gain.value = 0.28;
+  del.connect(dlp); dlp.connect(fb); fb.connect(del); dlp.connect(delG); delG.connect(comp);
+  MBUS = { dry, rev, del, comp };
+  return MBUS;
+}
+// eine Stimme: Oszillatoren -> Filter -> Hüllkurve -> trocken/Hall/Echo
+function voice(t, freq, dur, o) {
+  const B = musicBus();
+  const g = AC.createGain(), f = AC.createBiquadFilter();
+  f.type = 'lowpass'; f.Q.value = o.q || 0.7;
+  const cut = o.cut || 3000;
+  f.frequency.setValueAtTime(o.fenv ? cut * o.fenv : cut, t);
+  if (o.fenv) f.frequency.exponentialRampToValueAtTime(cut, t + (o.fdec || 0.12));
+  const a = o.a || 0.008, peak = o.vol, sus = (o.sus === undefined ? 0.7 : o.sus) * peak, rel = o.r || 0.12, dec = o.d || 0.1;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0001, sus), t + a + dec);
+  const end = t + Math.max(dur, a + dec);
+  g.gain.setValueAtTime(Math.max(0.0001, sus), end);
+  g.gain.exponentialRampToValueAtTime(0.0001, end + rel);
+  f.connect(g); g.connect(B.dry);
+  if (o.rev) { const s = AC.createGain(); s.gain.value = o.rev; g.connect(s); s.connect(B.rev); }
+  if (o.echo) { const s = AC.createGain(); s.gain.value = o.echo; g.connect(s); s.connect(B.del); }
+  for (const [type, mult, det, lvl] of o.osc) {
+    const os = AC.createOscillator(), og = AC.createGain();
+    os.type = type; os.frequency.setValueAtTime(freq * mult, t); os.detune.value = det || 0; og.gain.value = lvl;
+    if (o.vib && dur > 0.25) { const lfo = AC.createOscillator(), lg = AC.createGain(); lfo.frequency.value = 5.2; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(freq * mult * 0.012, t + 0.3); lfo.connect(lg); lg.connect(os.frequency); lfo.start(t); lfo.stop(end + rel + 0.05); }
+    os.connect(og); og.connect(f); os.start(t); os.stop(end + rel + 0.05);
+  }
+}
+const LEADS = {
+  pluck: { osc: [['square', 1, -6, 0.35], ['triangle', 1, 6, 0.8]], cut: 2600, fenv: 2.2, fdec: 0.15, d: 0.18, sus: 0.45, r: 0.1, vol: 0.16, rev: 0.25, echo: 0.18 },
+  flute: { osc: [['triangle', 1, 0, 1], ['sine', 2, 0, 0.15]], cut: 3200, a: 0.05, d: 0.2, sus: 0.8, r: 0.15, vol: 0.2, vib: 1, rev: 0.4, echo: 0.15 },
+  bell:  { osc: [['sine', 1, 0, 1], ['sine', 3, 2, 0.35], ['sine', 4.2, 0, 0.12]], cut: 6000, a: 0.004, d: 0.6, sus: 0.15, r: 0.8, vol: 0.18, rev: 0.5, echo: 0.25 },
+  soft:  { osc: [['triangle', 1, 0, 1], ['sine', 1, 5, 0.5]], cut: 2200, a: 0.03, d: 0.3, sus: 0.6, r: 0.3, vol: 0.19, vib: 1, rev: 0.5, echo: 0.35 },
+  saw:   { osc: [['sawtooth', 1, -7, 0.5], ['sawtooth', 1, 7, 0.5]], cut: 2400, fenv: 1.8, fdec: 0.1, q: 2, d: 0.12, sus: 0.6, r: 0.08, vol: 0.13, rev: 0.2, echo: 0.12 }
+};
+function drum(t, k, v) {
+  const B = musicBus();
+  if (k === 'K') { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14); g.gain.setValueAtTime(0.75 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.connect(g); g.connect(B.dry); o.start(t); o.stop(t + 0.32); return; }
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = NOISE;
+  if (k === 'S') { f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; g.gain.setValueAtTime(0.32 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08); og.gain.setValueAtTime(0.25 * v, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1); o.connect(og); og.connect(B.dry); o.start(t); o.stop(t + 0.12); const rs = AC.createGain(); rs.gain.value = 0.3; g.connect(rs); rs.connect(B.rev); }
+  else if (k === 'J') { f.type = 'highpass'; f.frequency.value = 6500; g.gain.setValueAtTime(0.09 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09); const rs = AC.createGain(); rs.gain.value = 0.5; g.connect(rs); rs.connect(B.rev); }
+  else { f.type = 'highpass'; f.frequency.value = 8000; g.gain.setValueAtTime(0.07 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (k === 'O' ? 0.18 : 0.04)); }
+  s.connect(f); f.connect(g); g.connect(B.dry); s.start(t, Math.random() * 0.3); s.stop(t + 0.25);
+}
+const DRUMS = { // pro Takt 8 Achtel
+  pop:   { K: [0, 3, 4], S: [2, 6], H: [0, 1, 2, 3, 4, 5, 6, 7] },
+  soft:  { K: [0, 4], S: [6], H: [1, 3, 5, 7] },
+  bells: { J: [0, 1, 2, 3, 4, 5, 6, 7], K: [0] },
+  night: { K: [0, 5], S: [4], H: [2, 6] },
+  rock:  { K: [0, 2, 3, 4, 6], S: [2, 6], H: [0, 1, 2, 3, 4, 5, 6], O: [7] }
+};
+function musStep(S, step, t, d) {
+  const bar = Math.floor(step / 8) % S.ch.length, b = step % 8, C = S.ch[bar], ev = S.ev[step % S.len];
+  // Melodie
+  if (ev) voice(t, mf(ev.n), ev.len * d * 0.92, LEADS[S.lead]);
+  // Bass
+  const R = C.root - 12, F = R + 7, bp = { // [Schritt, Note, Länge]
+    bounce: [[0, R, 1], [2, F, 1], [4, R, 1], [5, R, 1], [6, F, 1]],
+    folk: [[0, R, 2], [3, F, 1], [4, R, 2], [6, F, 2]],
+    long: [[0, R, 4], [4, F, 4]],
+    night: [[0, R, 3], [3, R, 1], [4, F, 2], [6, R + 12, 2]],
+    pump: [[0, R, 1], [1, R, 1], [2, R + 12, 1], [3, R, 1], [4, R, 1], [5, R, 1], [6, R + 12, 1], [7, R, 1]]
+  }[S.bass];
+  for (const [s, n, l] of bp) if (s === b) voice(t, mf(n), l * d * 0.85, { osc: [['sawtooth', 1, 0, 0.6], ['sine', 0.5, 0, 0.9]], cut: 520, fenv: 2.5, fdec: 0.09, q: 1.5, d: 0.15, sus: 0.6, r: 0.08, vol: 0.3 });
+  // Akkorde
+  if (S.keys === 'pad' && b === 0) for (const n of C.notes) voice(t, mf(n + 12), 8 * d * 0.98, { osc: [['sawtooth', 1, -9, 0.4], ['sawtooth', 1, 9, 0.4]], cut: 900, a: 0.35, d: 0.5, sus: 0.8, r: 0.6, vol: 0.045, rev: 0.6 });
+  if (S.keys === 'stab' && b % 2 === 1) for (const n of C.notes) voice(t, mf(n + 12), d * 0.5, { osc: [['square', 1, 0, 0.5], ['triangle', 1, 0, 0.6]], cut: 1800, fenv: 1.5, fdec: 0.06, d: 0.06, sus: 0.3, r: 0.05, vol: 0.04, rev: 0.2 });
+  // Schlagzeug (im letzten Takt der Schleife ein kleiner Wirbel)
+  const D = DRUMS[S.drums], last = bar === S.ch.length - 1 && b >= 6 && S.drums !== 'bells';
+  for (const k in D) if (D[k].includes(b)) drum(t, k, 1);
+  if (last) { drum(t, 'S', 0.7); drum(t + d / 2, 'S', 0.9); }
+}
 function playSong(i) {
   MUS.song = i;
   if (!SAVE.mus || i < 0 || !audio()) { stopMusic(true); return; }
-  MUS.step = 0; MUS.next = AC.currentTime + 0.08;
-  if (!MUS.timer) MUS.timer = setInterval(musTick, 30);
+  if (!NOISE) noise(0.01, 0.0001, 1000);
+  MUS.step = 0; MUS.next = AC.currentTime + 0.1;
+  if (!MUS.timer) MUS.timer = setInterval(musTick, 25);
 }
 function stopMusic(keep) { if (MUS.timer) clearInterval(MUS.timer); MUS.timer = null; if (!keep) MUS.song = -1; }
 function musTick() {
   if (!AC || MUS.song < 0) return;
   const S = SONGS[MUS.song], d = 60 / S.bpm / 2;
-  if (MUS.next < AC.currentTime - 0.5) MUS.next = AC.currentTime + 0.05;
-  while (MUS.next < AC.currentTime + 0.15) {
-    const k = MUS.step % 32, m = S.m[k], b = S.b[k];
-    if (m) tone(mf(m), 0, d * 0.9, S.w, 0.11, MUSG, MUS.next);
-    if (b) tone(mf(b), 0, d * 1.6, 'triangle', 0.22, MUSG, MUS.next);
-    MUS.step++; MUS.next += d;
-  }
+  if (MUS.next < AC.currentTime - 0.3) MUS.next = AC.currentTime + 0.05;
+  while (MUS.next < AC.currentTime + 0.2) { musStep(S, MUS.step, MUS.next, d); MUS.step++; MUS.next += d; }
 }
 
 /* ================= Level-Bausteine =================
@@ -509,6 +636,7 @@ function puff(x, y, n, k, col) {
 function shake(t, a) { G.shake = Math.max(G.shake, t); G.shakeA = Math.max(G.shakeA * (G.shake > 0 ? 1 : 0), a); }
 
 function update(dt) {
+  if (G.hitstop > 0) { G.hitstop -= dt; return; }
   G.clock += dt;
   if (G.banner) { G.banner.t += dt; if (G.banner.t > 2.4) G.banner = null; }
   if (G.hint) { G.hint.t += dt; if (G.hint.t > 3.2) G.hint = null; }
@@ -565,7 +693,7 @@ function updLemmy(dt, wantBark) {
   if (L.vy >= 0) for (const p of LV.plats) {
     if (L.x + L.w > p.x + 4 && L.x < p.x + p.w - 4 && prevB <= p.y + 1 && L.y + L.h >= p.y) { L.y = p.y - L.h; L.vy = 0; L.onGround = true; L.plat = p; break; }
   }
-  if (L.onGround && !wasGround) { L.sq = 0.1; if (prevB < L.y + L.h - 0) {} }
+  if (L.onGround && !wasGround) { L.sq = 0.1; L.combo = 0; }
   if (L.sq > 0) L.sq = Math.max(0, L.sq - dt); else if (L.sq < 0) L.sq = Math.min(0, L.sq + dt);
   // Hundekörbchen
   for (const s of LV.springs) {
@@ -600,17 +728,29 @@ function bark() {
   addText(cx, L.y - 18, 'WUFF!', GOLD, 24);
   for (const e of LV.enemies) {
     if (!e.alive || e.dead || !circleRect(cx, cy, R, e)) continue;
-    if (e.k === 'd') { e.stun = 1.3; e.vx = L.face * 280; e.face = -L.face; addText(e.x + e.w / 2, e.y - 6, 'Uff!', PAPER, 16); }
-    else killEnemy(e, L.face);
+    if (e.k === 'd') { e.stun = 1.3; e.vx = L.face * 280; e.face = -L.face; e.flash = 0.12; addText(e.x + e.w / 2, e.y - 6, 'Uff!', PAPER, 16); hitFx(e.x + e.w / 2, e.y + e.h / 2, 'SCHUBS!', '#ff9a3a'); }
+    else killEnemy(e, L.face, 'bark');
   }
   for (const p of G.proj) if (p.k !== 'flame' && p.k !== 'wave' && !(p.delay > 0) && Math.hypot(p.x - cx, p.y - cy) < R + (p.r || 10)) { p.dead = true; puff(p.x, p.y, 6, 'spark', '#fff'); sfx('pop'); }
   const B = G.B;
   if (B && (B.st === 'stuck') && circleRect(cx, cy, R + 10, bossBox())) bossHit();
 }
-function killEnemy(e, dir) {
-  e.dead = true; e.vy = -420; e.vx = dir * 130; e.rot = 0; G.pigeons++;
-  puff(e.x + e.w / 2, e.y + e.h / 2, 10, 'feather', '#cfd0dc');
-  addText(e.x + e.w / 2, e.y - 8, ['Gurr!', 'Uiii!', 'Gurrr?', 'Flatter!'][Math.floor(Math.random() * 4)], PAPER, 16);
+function hitFx(x, y, word, col, big) {
+  G.fx.push({ k: 'pow', x, y, t: 0, word, col: col || '#ffd23a', s: big ? 1.35 : 1, rot: rnd(-0.25, 0.25) });
+  G.fx.push({ k: 'ring', x, y, t: 0, s: big ? 1.4 : 1 });
+  for (let i = 0; i < (big ? 10 : 7); i++) { const a = i / (big ? 10 : 7) * Math.PI * 2 + rnd(-0.2, 0.2), sp = rnd(260, 420); G.parts.push({ k: 'star', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.35, 0.55), max: 0.55, rot: Math.random() * 6, vr: rnd(-10, 10), col: i % 2 ? '#fff6c2' : '#ffd23a', size: rnd(5, 8) }); }
+  G.hitstop = Math.max(G.hitstop || 0, big ? 0.09 : 0.055);
+}
+function killEnemy(e, dir, how) {
+  e.dead = true; e.vy = -460; e.vx = dir * 150; e.rot = 0; e.flash = 0.12; G.pigeons++;
+  const cx = e.x + e.w / 2, cy = e.y + e.h / 2, L = G.L;
+  if (how === 'stomp') { L.combo = (L.combo || 0) + 1; } 
+  const c = how === 'stomp' ? L.combo : 1;
+  hitFx(cx, cy, how === 'bark' ? ['PAFF!', 'WUSCH!', 'HUI!'][Math.floor(Math.random() * 3)] : ['BONK!', 'PLOPP!', 'BOING!', 'ZACK!'][Math.floor(Math.random() * 4)], null, c > 1);
+  puff(cx, cy, 16, 'feather', '#d8d9e4'); puff(cx, cy, 6, 'feather', '#ffffff');
+  sfx('hit', Math.min(9, (c - 1) * 3)); shake(0.12, 4);
+  if (c > 1) { addText(cx, e.y - 78, c + 'er-Kombo!', '#7dff9a', 20); G.bonesGot += c; gainBones(c); addText(cx, e.y - 56, '+' + c + ' Knochen', GOLD, 15); }
+  else addText(cx, e.y - 58, ['Gurr!', 'Uiii!', 'Gurrr?', 'Flatter!'][Math.floor(Math.random() * 4)], PAPER, 16);
 }
 function updEnemies(dt) {
   const L = G.L, d = LV.def.diff, near = G.camX + VW;
@@ -619,7 +759,7 @@ function updEnemies(dt) {
     if (!e.active) { if (e.x < near + 260 && e.x > G.camX - 400) e.active = true; else continue; }
     if (e.x < G.camX - 700 && e.k !== 'z' && !e.dead) continue;
     if (G.arena && !e.dead && e.x + e.w > G.arena.x0 - 20) { e.alive = false; puff(e.x + e.w / 2, e.y + e.h / 2, 6, 'feather', '#cfd0dc'); continue; }
-    e.t += dt; if (e.sq > 0) e.sq -= dt;
+    e.t += dt; if (e.sq > 0) e.sq -= dt; if (e.flash > 0) e.flash -= dt;
     if (e.dead) { e.vy += GRAV * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.rot += 9 * dt; if (e.y > LH + 200) e.alive = false; continue; }
     if (e.k === 'w' || e.k === 'd') {
       if (e.stun > 0) { e.stun -= dt; e.vx *= Math.pow(0.04, dt); }
@@ -645,8 +785,8 @@ function updEnemies(dt) {
     if (L.dead || !overlap(L, { x: e.x + 4, y: e.y + 2, w: e.w - 8, h: e.h - 4 })) continue;
     if (L.vy > 0 && L.prevB <= e.y + 16) {
       L.vy = inp.jump ? -780 : -520; L.y = e.y - L.h; L.onGround = false; sfx('stomp'); shake(0.08, 3);
-      if (e.k === 'd' && e.hp > 1) { e.hp--; e.stun = 0.9; e.sq = 0.3; addText(e.x + e.w / 2, e.y - 6, 'Uff!', PAPER, 16); puff(e.x + e.w / 2, e.y, 5, 'feather', '#cfd0dc'); }
-      else killEnemy(e, L.face);
+      if (e.k === 'd' && e.hp > 1) { e.hp--; e.stun = 0.9; e.sq = 0.3; e.flash = 0.12; addText(e.x + e.w / 2, e.y - 30, 'Uff!', PAPER, 18); puff(e.x + e.w / 2, e.y, 8, 'feather', '#cfd0dc'); hitFx(e.x + e.w / 2, e.y + 10, 'BUMM!', '#ff9a3a'); sfx('hit', -4); }
+      else killEnemy(e, L.face, 'stomp');
     } else if (e.k === 'd' && e.stun > 0) {
       if (L.x + L.w / 2 < e.x + e.w / 2) L.x = e.x - L.w; else L.x = e.x + e.w;
     } else hurt(e.x + e.w / 2);
@@ -771,8 +911,9 @@ function special() {
 function bossHit() {
   const B = G.B; if (B.inv > 0 || B.st === 'defeat' || B.st === 'intro') return;
   B.hp--; B.inv = 0.7; sfx('bosshit'); shake(0.25, 7);
-  puff(B.x, B.y - 20, 12, 'star', '#ffe066');
-  addText(B.x, B.y - 70, ['Autsch!', 'Gurrr!', 'Aua!', 'Na warte!'][B.hp % 4], PAPER, 22);
+  puff(B.x, B.y - 20, 12, 'star', '#ffe066'); puff(B.x, B.y, 14, 'feather', '#d8d9e4');
+  hitFx(B.x, B.y - 6, ['KRACH!', 'WUMMS!', 'BÄMM!'][B.hp % 3], null, true);
+  addText(B.x, B.y - 110, ['Autsch!', 'Gurrr!', 'Aua!', 'Na warte!'][B.hp % 4], PAPER, 22);
   if (B.hp <= 0) { B.st = 'defeat'; B.t = 0; G.lock = 99; G.proj = []; bubble('', 0); }
   else if (B.st === 'stuck') { B.st = 'recover'; B.t = 0; }
 }
@@ -812,7 +953,7 @@ function updParts(dt) {
   }
   G.parts = G.parts.filter(p => p.life > 0);
   for (const f of G.fx) f.t += dt;
-  G.fx = G.fx.filter(f => f.t < (f.k === 'flash' ? 0.5 : 0.45));
+  G.fx = G.fx.filter(f => f.t < ({ flash: 0.5, pow: 0.42, ring: 0.3 }[f.k] || 0.45));
 }
 
 function levelComplete() {
@@ -980,6 +1121,7 @@ function drawLemmy() {
 function drawEnemy(e) {
   const cx = e.x + e.w / 2;
   ctx.save();
+  if (e.flash > 0) ctx.filter = 'brightness(3) saturate(0)';
   if (e.dead) { ctx.translate(cx, e.y + e.h / 2); ctx.rotate(e.rot); ctx.scale(1, -1); ctx.translate(-cx, -(e.y + e.h / 2)); }
   if (e.k === 'w') {
     const im = IM.g_stand, h = 52, w = h * 197 / 200, bob = -Math.abs(Math.sin(e.t * 10)) * 3;
@@ -1147,6 +1289,17 @@ function drawWorld() {
   drawBoss();
   for (const p of G.proj) drawProj(p);
   drawLemmy();
+  for (const f of G.fx) {
+    if (f.k === 'ring') { const k = f.t / 0.3; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6 * (1 - k) + 1; ctx.beginPath(); ctx.arc(f.x, f.y, (14 + k * 60) * f.s, 0, 7); ctx.stroke(); ctx.restore(); }
+    else if (f.k === 'pow') {
+      const k = f.t / 0.42, sc = (k < 0.25 ? 0.4 + k / 0.25 * 0.8 : 1.2 - (k - 0.25) * 0.3) * f.s;
+      ctx.save(); ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; ctx.translate(f.x, f.y - 26); ctx.rotate(f.rot); ctx.scale(sc, sc);
+      ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, r = i % 2 ? 22 : 38 + (i % 4 === 0 ? 6 : 0); ctx.lineTo(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.85); }
+      ctx.closePath(); ctx.fillStyle = f.col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12, r = i % 2 ? 14 : 24; ctx.lineTo(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.85); } ctx.closePath(); ctx.fillStyle = '#fff6c2'; ctx.fill();
+      txt(f.word, 0, 1, 17, '#e5484d'); ctx.restore();
+    }
+  }
   for (const f of G.fx) if (f.k === 'bark') {
     const k = f.t / 0.45; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = PAPER; ctx.lineWidth = 4; ctx.lineCap = 'round';
     for (let i = 0; i < 3; i++) { const r = 18 + k * 70 + i * 16; ctx.beginPath(); ctx.arc(f.x, f.y + 10, r, f.face > 0 ? -0.7 : Math.PI - 0.7, f.face > 0 ? 0.7 : Math.PI + 0.7); ctx.stroke(); }
